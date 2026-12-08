@@ -16,37 +16,42 @@
 
 package example.events
 
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.toMutableStateList
 import org.jetbrains.compose.web.hydrateRoot
 import org.w3c.dom.EventSource
 
-/**
- * Browser entry point: hydrate the server-rendered feed, then prepend the events received from the
- * server-sent events stream with the `EventSource` API. The stream starts after the latest event
- * rendered by the server, so events published meanwhile are not missed, and the browser reconnects
- * automatically with the `Last-Event-ID` header if the connection is lost.
- */
+/** Browser entry point: hydrate the server-rendered feed with its initial events. */
 fun main() {
-    hydrateRoot(FeedEvent::deserializeAll, hydrationId = FEED_ID) { initialEvents ->
-        val events = remember { mutableStateListOf(*initialEvents.toTypedArray()) }
-        var live by remember { mutableStateOf(false) }
+    hydrateRoot(FeedEvent::deserializeAll, hydrationId = FEED_ID) { LiveFeed(it) }
+}
 
-        DisposableEffect(Unit) {
-            val eventSource = EventSource("$EVENTS_PATH?after=${initialEvents.firstOrNull()?.id ?: 0}")
-            eventSource.onopen = { live = true }
-            eventSource.onerror = { live = false }
-            eventSource.onmessage = { message ->
-                events.add(0, FeedEvent.deserialize(message.data.toString()))
-                if (events.size > MAX_EVENTS) events.removeAt(events.lastIndex)
-            }
-            onDispose { eventSource.close() }
+/**
+ * Feed prepending the events received from the server-sent events stream with the `EventSource` API.
+ * The stream starts after the latest event rendered by the server, so events published meanwhile are
+ * not missed, and the browser reconnects automatically with the `Last-Event-ID` header if the
+ * connection is lost.
+ */
+@Composable
+fun LiveFeed(initialEvents: List<FeedEvent>) {
+    val events = remember { initialEvents.toMutableStateList() }
+    var live by remember { mutableStateOf(false) }
+
+    DisposableEffect(Unit) {
+        val eventSource = EventSource("$EVENTS_PATH?after=${initialEvents.firstOrNull()?.id ?: 0}")
+        eventSource.onopen = { live = true }
+        eventSource.onerror = { live = false }
+        eventSource.onmessage = { message ->
+            events.add(0, FeedEvent.deserialize(message.data.toString()))
+            if (events.size > MAX_EVENTS) events.removeAt(events.lastIndex)
         }
-
-        Feed(events, live)
+        onDispose { eventSource.close() }
     }
+
+    Feed(events, live)
 }
