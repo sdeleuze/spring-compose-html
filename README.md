@@ -239,6 +239,35 @@ To rebuild the application while it is running, run in another terminal:
 Spring Boot devtools restarts the server when `shared` classes are updated, and the updated frontend
 bundle is served after a browser reload.
 
+### Server-sent events
+
+[`examples/sse-events`](examples/sse-events) is a live activity feed, latest events first. The server
+renders the page with the latest events, then the browser hydrates the feed and prepends new events
+as they are received from a Spring MVC `SseEmitter`, using the `EventSource` browser API from Kotlin/Wasm:
+
+```kotlin
+fun main() {
+    hydrateRoot(FeedEvent::deserializeAll, hydrationId = FEED_ID) { initialEvents ->
+        val events = remember { mutableStateListOf(*initialEvents.toTypedArray()) }
+        DisposableEffect(Unit) {
+            val eventSource = EventSource("/events?after=${initialEvents.firstOrNull()?.id ?: 0}")
+            eventSource.onmessage = { events.add(0, FeedEvent.deserialize(it.data.toString())) }
+            onDispose { eventSource.close() }
+        }
+        Feed(events)
+    }
+}
+```
+
+The stream starts after the latest event rendered by the server, so no event published in between is
+missed, and resumes from the `Last-Event-ID` header when the browser reconnects.
+
+```shell
+./gradlew :examples:sse-events:server:bootRun
+```
+
+Then open <http://localhost:8080/>.
+
 ### Server-Side Rendering TODO application
 
 [`examples/ssr-todo`](examples/ssr-todo) is a typical TODO application, fully rendered on the server
