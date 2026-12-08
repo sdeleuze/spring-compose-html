@@ -1,64 +1,22 @@
-# Spring integration for Compose HTML 
+# Spring integration for Compose HTML
 
 Experimental Spring MVC and Spring WebFlux integrations for the
 [Compose HTML Early Access Preview](https://github.com/JetBrains/compose-multiplatform/tree/master/html/eap).
 It renders typed `@Composable` functions as HTML or CSS documents on server-side with Kotlin/JVM, with optional
 client-side [hydration](https://en.wikipedia.org/wiki/Hydration_(web_development)) with Kotlin/Wasm (or Kotlin/JS).
 
-Compose HTML reuses the programming model that millions of Android developers use to build mobile
-UIs with [Jetpack Compose](https://developer.android.com/compose), applied to HTML and CSS to build
-websites and web applications with Kotlin DSLs. Rendering pages on the server and hydrating only the
-interactive parts in the browser shares some principles with the
-[Astro Islands architecture](https://docs.astro.build/en/concepts/islands/) or
-[Next.js Server-Side Rendering](https://nextjs.org/docs/pages/building-your-application/rendering/server-side-rendering).
-
-For Spring developers, it is an alternative to traditional templating engines like
-[Thymeleaf](https://www.thymeleaf.org/), [FreeMarker](https://freemarker.apache.org/index.html) or
-[JMustache](https://github.com/samskivert/jmustache), but also to fullstack UI frameworks like
-[Vaadin](https://vaadin.com/).
-
-See the [Exploring Compose HTML for Server-Side Rendering](https://blog.jetbrains.com/kotlin/2026/08/exploring-compose-html-for-server-side-rendering/)
+See the [Fullstack rendering with Spring and Compose HTML](https://spring.io/blog/2026/12/08/fullstack-rendering-with-spring-and-compose-html)
+blog post for an introduction to the programming model, usage from Java, client-side hydration, live updates,
+performance data points and hot reload configuration, and the
+[Exploring Compose HTML for Server-Side Rendering](https://blog.jetbrains.com/kotlin/2026/08/exploring-compose-html-for-server-side-rendering/)
 blog post for more context about Compose HTML.
 
 ![Spring Compose HTML](assets/spring-compose-html.png)
 
-## Programming model
+## Overview
 
-### Shared component
-
-Components are plain composable functions with typed parameters, no view names, no template
-files, no `Map` model. Styles are typed too, declared in a `StyleSheet`:
-
-```kotlin
-@Composable
-fun Counter(initialCount: Int, onCountChange: (Int) -> Unit = {}) {
-    var count by remember(initialCount) { mutableStateOf(initialCount) }
-
-    Div(attrs = { classes(CounterStyles.card) }) {
-        Output { Text("$count") }
-        Button(attrs = {
-            type(ButtonType.Button)
-            onClick {
-                count++
-                onCountChange(count)
-            }
-        }) { Text("Increment") }
-    }
-}
-
-object CounterStyles : StyleSheet() {
-    val card by style {
-        display(DisplayStyle.Flex)
-        gap(24.px)
-        padding(48.px)
-    }
-}
-```
-
-### HTML page
-
-A `composeDocument` function returning a `ComposeHtmlView` is provided for either WebMvc or WebFlux.
-It renders a complete HTML document: doctype, head, styles and optional hydration islands:
+A `composeDocument` function returning a `ComposeHtmlView` is provided for either Spring MVC or
+Spring WebFlux. It renders a complete HTML document described with typed Kotlin code:
 
 ```kotlin
 @Controller
@@ -73,88 +31,21 @@ class CounterController {
             }
             Body {
                 H1 { Text("Counter") }
-                Counter(count ?: 0)
+                HydrationRoot(count ?: 0, Int::toString, hydrationId = "counter") {
+                    Counter(it)
+                }
+                Script(attrs = { type(ScriptType.Module); src("/counter.js") })
             }
         }
     }
 }
 ```
 
-Without hydration, the page is plain server-rendered HTML: the button is displayed but does
-nothing, since no JavaScript or Wasm is involved.
+`HydrationRoot` is optional: it marks a shared component as an island to be hydrated in the browser
+with `hydrateRoot` from a Kotlin/Wasm (or Kotlin/JS) entry point. Without it, the page is plain
+server-rendered HTML, without any JavaScript or Wasm involved.
 
-### Optional client-side hydration
-
-To make a component interactive, wrap it in a `HydrationRoot` on the server. It renders the
-component as an island along with its public initial state, serialized here with `Int::toString`:
-
-```kotlin
-Body {
-    H1 { Text("Counter") }
-    HydrationRoot(count ?: 0, Int::toString, hydrationId = "counter") {
-        Counter(it)
-    }
-    Script(attrs = { type(ScriptType.Module); src("/counter.js") })
-}
-```
-
-The browser entry point, compiled to Kotlin/Wasm (or Kotlin/JS), hydrates the island with
-`hydrateRoot`: it deserializes the initial state and reuses the server-rendered DOM, attaching the
-event handlers instead of rendering it again. The rest of the page stays static HTML:
-
-```kotlin
-fun main() {
-    hydrateRoot(String::toInt, hydrationId = "counter") {
-        Counter(it) { count -> window.history.replaceState(null, "", "?count=$count") }
-    }
-}
-```
-
-See the [hydration counter](#hydration-counter) and [hydration islands](#hydration-islands) examples.
-
-### Usage from Java
-
-Composable functions and lambdas can only be written in Kotlin, but the rest of the Spring
-application (controllers, services, repositories, tests) can be written in Java. Java and Kotlin
-sources live side by side in the same Gradle module with the Kotlin JVM and Compose compiler plugins
-applied, Java sources in `src/main/java` and Kotlin sources in `src/main/kotlin`.
-
-The Kotlin side exposes a regular function returning a Spring MVC `View`, with a `@file:JvmName`
-annotation to give it a Java-friendly class name:
-
-```kotlin
-@file:JvmName("CounterPage")
-
-fun counterView(count: Int): View = composeDocument {
-    Html(attrs = { lang("en") }) {
-        Head {
-            Title { Text("Counter") }
-            Style(CounterStyles)
-        }
-        Body {
-            H1 { Text("Counter") }
-            Counter(count)
-        }
-    }
-}
-```
-
-The Java controller calls it with the typed parameters of the page:
-
-```java
-@Controller
-public class CounterController {
-
-	@GetMapping("/")
-	public View page(@RequestParam @Nullable Integer count) {
-		return CounterPage.counterView(count != null ? count : 0);
-	}
-}
-```
-
-See the [`examples/ssr-todo-java`](examples/ssr-todo-java) example for a complete Java application.
-
-## Build and dependencies
+## Dependencies
 
 The libraries are not published yet: install them in your local Maven repository with:
 
@@ -167,14 +58,15 @@ Then add the dependency matching your web stack:
 - `org.springframework.experimental:spring-compose-html-webmvc` for Spring MVC
 - `org.springframework.experimental:spring-compose-html-webflux` for Spring WebFlux
 
-The Compose compiler plugin (`org.jetbrains.kotlin.plugin.compose`) must be applied to the
-application, and the Compose HTML EAP artifacts come from the JetBrains development repository:
+The Compose runtime comes from the Google Maven repository, and the Compose HTML EAP artifacts from
+the JetBrains development repository:
 
 ```kotlin
 repositories {
-    mavenLocal()
     mavenCentral()
+    google()
     maven("https://packages.jetbrains.team/maven/p/cmp/dev")
+    mavenLocal()
 }
 
 dependencies {
@@ -182,35 +74,86 @@ dependencies {
 }
 ```
 
-The Compose HTML lowering plugin (`org.jetbrains.compose.html.lowering`) can optionally be applied
-for faster rendering.
+## Plugins
 
-With hydration, the project is typically split in three Gradle modules:
+The Compose compiler plugin must be applied to the application (alongside the Kotlin JVM or
+Multiplatform plugin), and the Compose HTML lowering plugin can optionally be applied for faster
+rendering:
+
+```kotlin
+plugins {
+    id("org.jetbrains.kotlin.plugin.compose") version "2.4.21"
+    // Optional, lowers static parts at compile time for faster rendering
+    id("org.jetbrains.compose.html.lowering") version "0.0.2+dev8"
+}
+```
+
+The lowering plugin comes from the JetBrains development repository, to declare in `settings.gradle.kts`:
+
+```kotlin
+pluginManagement {
+    repositories {
+        gradlePluginPortal()
+        maven("https://packages.jetbrains.team/maven/p/cmp/dev")
+    }
+}
+```
+
+## Project structure
+
+Without hydration, a single Spring Boot module is enough. With hydration, the project is typically
+split in three Gradle modules:
 
 - `shared`: Kotlin Multiplatform library with `jvm` and `wasmJs` targets, the Compose compiler
   plugin and the `androidx.compose.runtime:runtime`, `org.jetbrains.compose.html.eap:html-core-eap`
   and `org.jetbrains.compose.html:kotlinx-browser-common-subset` dependencies, containing the
   components.
-- `frontend`: Kotlin/Wasm browser application depending on `shared`, whose `main()` calls
-  `hydrateRoot`, packaged as a JavaScript bundle with `wasmJsBrowserDistribution`.
 - `server`: Spring Boot application depending on `shared` and `spring-compose-html-webmvc` (or
   `-webflux`), serving the frontend bundle as static resources.
+- `frontend`: Kotlin/Wasm browser application depending on `shared`, whose `main()` calls
+  `hydrateRoot`, packaged as a JavaScript bundle with `wasmJsBrowserDistribution`.
+
+See the [hot reload](https://spring.io/blog/2026/12/08/fullstack-rendering-with-spring-and-compose-html#hot-reload)
+section of the blog post for the related Spring Boot devtools configuration, used by the examples below.
 
 ## Examples
 
-### Hydration counter
+All examples run on <http://localhost:8080/>.
 
-[`examples/hydration-counter`](examples/hydration-counter) is the most basic hydration example: a page with
-a counter rendered on the server, and a button incrementing it once the browser has hydrated it.
+| Example | Description | Hydration |
+|---|---|---|
+| [`ssr-todo`](examples/ssr-todo) | TODO application fully rendered on the server, with plain HTML forms | No |
+| [`ssr-todo-java`](examples/ssr-todo-java) | Same TODO application with Java Spring code and Kotlin pages | No |
+| [`hydration-counter`](examples/hydration-counter) | Most basic hydration example: a counter incremented in the browser | Yes |
+| [`hydration-islands`](examples/hydration-islands) | Mostly static product page with three interactive islands and a cart page | Yes |
+| [`sse-events`](examples/sse-events) | Live activity feed updated with server-sent events | Yes |
+
+### Server-side rendering examples
+
+```shell
+./gradlew :examples:ssr-todo:bootRun
+./gradlew :examples:ssr-todo-java:bootRun
+```
+
+To rebuild the application while it is running, run in another terminal:
+
+```shell
+./gradlew -t :examples:ssr-todo:classes
+```
+
+### Hydration examples
 
 ```shell
 ./gradlew :examples:hydration-counter:server:bootRun
+./gradlew :examples:hydration-islands:server:bootRun
+./gradlew :examples:sse-events:server:bootRun
 ```
 
-Then open <http://localhost:8080/> or, for example, <http://localhost:8080/?count=5> to start
-from another count.
+Query parameters can be used to customize the initial state, for example
+<http://localhost:8080/?count=5> for `hydration-counter` or
+<http://localhost:8080/?glaze=SAGE&quantity=2&engraving=For%20Ada> for `hydration-islands`.
 
-To rebuild the application while it is running, run in another terminal:
+To rebuild the application while it is running, run in another terminal (here for `hydration-counter`):
 
 ```shell
 ./gradlew -t :examples:hydration-counter:shared:compileKotlinJvm :examples:hydration-counter:server:processResources
@@ -219,91 +162,8 @@ To rebuild the application while it is running, run in another terminal:
 Spring Boot devtools restarts the server when `shared` classes are updated, and the updated frontend
 bundle is served after a browser reload.
 
-### Hydration islands
+## Feedback
 
-A mostly static product page for a handmade mug, with three interactive islands to choose the
-glaze, the quantity and an engraving, and a cart page.
-
-```shell
-./gradlew :examples:hydration-islands:server:bootRun
-```
-
-Then open <http://localhost:8080/> or, for example, <http://localhost:8080/?glaze=SAGE&quantity=2&engraving=For%20Ada>.
-
-To rebuild the application while it is running, run in another terminal:
-
-```shell
-./gradlew -t :examples:hydration-islands:shared:compileKotlinJvm :examples:hydration-islands:server:processResources
-```
-
-Spring Boot devtools restarts the server when `shared` classes are updated, and the updated frontend
-bundle is served after a browser reload.
-
-### Server-sent events
-
-[`examples/sse-events`](examples/sse-events) is a live activity feed, latest events first. The server
-renders the page with the latest events, then the browser hydrates the feed and prepends new events
-as they are received from a Spring MVC `SseEmitter`, using the `EventSource` browser API from Kotlin/Wasm:
-
-```kotlin
-fun main() {
-    hydrateRoot(FeedEvent::deserializeAll, hydrationId = FEED_ID) { initialEvents ->
-        val events = remember { mutableStateListOf(*initialEvents.toTypedArray()) }
-        DisposableEffect(Unit) {
-            val eventSource = EventSource("/events?after=${initialEvents.firstOrNull()?.id ?: 0}")
-            eventSource.onmessage = { events.add(0, FeedEvent.deserialize(it.data.toString())) }
-            onDispose { eventSource.close() }
-        }
-        Feed(events)
-    }
-}
-```
-
-The stream starts after the latest event rendered by the server, so no event published in between is
-missed, and resumes from the `Last-Event-ID` header when the browser reconnects.
-
-```shell
-./gradlew :examples:sse-events:server:bootRun
-```
-
-Then open <http://localhost:8080/>.
-
-### Server-Side Rendering TODO application
-
-[`examples/ssr-todo`](examples/ssr-todo) is a typical TODO application, fully rendered on the server
-without any JavaScript or Wasm.
-
-Every action is a plain HTML form posted to a `@Controller` that redirects back to the page it was
-submitted from.
-
-```shell
-./gradlew :examples:ssr-todo:bootRun
-```
-
-Then open <http://localhost:8080/>.
-
-## Data points
-
-Those data points have been measured with Compose HTML 0.0.2+dev8.
-
-### Performance
-
-The benchmark used measures with [JMH](https://github.com/openjdk/jmh) the rendering throughput
-of the TODO application page listing 10 todos, with `spring-compose-html-webmvc`, against
-Thymeleaf 3.1.5 and JMustache 1.16 variants.
-
-![Rendering throughput](assets/benchmark.svg)
-
-### Static assets size
-
-For the hydration islands example, the size of the JS/Wasm assets transfered with GZIP enabled are
-approximatively 180 KB with Gzip enabled (500 KB without) for the first page, then they are cached
-(same assets for all pages for now). Approximately 86% is insfrastructure (Compose, Kotlin stdlib)
-and 14% is specific to this website.
-
-The breakdown by package of the Wasm code size (function bodies only) is the following
-(generated with Binaryen argument `-g`):
-
-![Wasm code size breakdown](assets/wasm-analysis.svg)
-
-Reducing the size is theorically possible, but would require some work on the toolchain and library.
+This project is experimental and built on top of an Early Access Preview, so APIs will evolve. Please
+share your feedback on [the related Spring Framework issue](https://github.com/spring-projects/spring-framework/issues/37664)
+or in this repository [issue tracker](https://github.com/sdeleuze/spring-compose-html/issues).
