@@ -1,0 +1,57 @@
+name: Publish to GitHub Pages
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: publish
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check out existing Maven repository
+        run: |
+          if git ls-remote --exit-code --heads origin gh-pages > /dev/null; then
+            git clone --depth 1 --branch gh-pages "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" build/pages-repo
+          else
+            mkdir -p build/pages-repo
+          fi
+          # Replace previous snapshots instead of accumulating timestamped artifacts
+          find build/pages-repo -type d -name '*-SNAPSHOT' -prune -exec rm -rf {} +
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 25
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Test and publish
+        run: >
+          ./gradlew
+          :spring-compose-html-webmvc:check
+          :spring-compose-html-webflux:check
+          :spring-compose-html-webmvc:publishAllPublicationsToPagesRepository
+          :spring-compose-html-webflux:publishAllPublicationsToPagesRepository
+
+      - name: Push to gh-pages
+        working-directory: build/pages-repo
+        run: |
+          touch .nojekyll
+          rm -rf .git
+          git init -q -b gh-pages
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -q -m "Publish ${{ github.sha }}"
+          # Single commit history keeps the branch small despite binary artifacts
+          git push -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" gh-pages

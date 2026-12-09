@@ -47,13 +47,8 @@ server-rendered HTML, without any JavaScript or Wasm involved.
 
 ## Dependencies
 
-The libraries are not published yet: install them in your local Maven repository with:
-
-```shell
-./gradlew publishToMavenLocal
-```
-
-Then add the dependency matching your web stack:
+Snapshots are published to a Maven repository hosted on GitHub Pages at
+<https://sdeleuze.github.io/spring-compose-html>. Add the dependency matching your web stack:
 
 - `org.springframework.experimental:spring-compose-html-webmvc` for Spring MVC
 - `org.springframework.experimental:spring-compose-html-webflux` for Spring WebFlux
@@ -66,7 +61,7 @@ repositories {
     mavenCentral()
     google()
     maven("https://packages.jetbrains.team/maven/p/cmp/dev")
-    mavenLocal()
+    maven("https://sdeleuze.github.io/spring-compose-html")
 }
 
 dependencies {

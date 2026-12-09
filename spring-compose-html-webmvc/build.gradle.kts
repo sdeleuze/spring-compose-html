@@ -12,6 +12,7 @@ description = "Spring MVC integration for Compose HTML"
 java {
     sourceCompatibility = JavaVersion.VERSION_17
     targetCompatibility = JavaVersion.VERSION_17
+    withSourcesJar()
 }
 
 kotlin {
@@ -49,6 +50,12 @@ publishing {
     publications {
         create<MavenPublication>("maven") {
             from(components["java"])
+        }
+    }
+    repositories {
+        maven {
+            name = "pages"
+            url = uri(rootProject.layout.buildDirectory.dir("pages-repo"))
         }
     }
 }
